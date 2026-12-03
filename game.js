@@ -33,9 +33,10 @@ const randInt = (min, max) => Math.floor(rand(min, max + 1));
 
 // ── Bullet ────────────────────────────────────────────────────────────────────
 class Bullet {
-  constructor(x, y, angle) {
+  constructor(x, y, angle, owner = 'enemy') {
     this.x = x;
     this.y = y;
+    this.owner = owner;
     const SPEED = 520;
     this.vx = Math.cos(angle) * SPEED;
     this.vy = Math.sin(angle) * SPEED;
@@ -135,6 +136,9 @@ class Ship {
     this.thrusting     = false;
     this.invincible    = 3;
     this.shootCooldown = 0;
+    this.shieldTimer   = 0;
+    this.shieldCooldown = 0;
+    this.shieldHitCooldown = 0;
     this.dead          = false;
   }
 
@@ -143,7 +147,13 @@ class Ship {
     if (this.invincible    > 0) this.invincible    -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
     if (this.speedTimer    > 0) this.speedTimer    -= dt;
+    if (this.shieldTimer   > 0) this.shieldTimer   -= dt;
+    if (this.shieldCooldown > 0) this.shieldCooldown -= dt;
+    if (this.shieldHitCooldown > 0) this.shieldHitCooldown -= dt;
     if (this.speedTimer    < 0) this.speedTimer    = 0;
+    if (this.shieldTimer   < 0) this.shieldTimer    = 0;
+    if (this.shieldCooldown < 0) this.shieldCooldown = 0;
+    if (this.shieldHitCooldown < 0) this.shieldHitCooldown = 0;
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260 * (this.speedTimer > 0 ? 2 : 1);  // px/s²
@@ -176,7 +186,22 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
-    return [new Bullet(ox, oy, this.angle)];
+    return [new Bullet(ox, oy, this.angle, 'player')];
+  }
+
+  tryShield() {
+    if (this.dead || this.shieldTimer > 0 || this.shieldCooldown > 0) return false;
+    this.shieldTimer = 5;
+    this.shieldCooldown = 15;
+    return true;
+  }
+
+  isShieldActive() {
+    return this.shieldTimer > 0;
+  }
+
+  shieldRadius() {
+    return this.radius + 16;
   }
 
   draw() {
@@ -205,6 +230,16 @@ class Ship {
       ctx.arc(0, 0, 20 + Math.sin(performance.now() / 80) * 2, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(85, 223, 255, 0.85)';
       ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    if (this.isShieldActive()) {
+      ctx.beginPath();
+      ctx.arc(0, 0, this.shieldRadius(), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(85, 223, 255, 0.08)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(85, 223, 255, 0.95)';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
 
@@ -382,6 +417,9 @@ function update(dt) {
   if (pressed('Space')) {
     bullets.push(...ship.tryShoot());
   }
+  if (pressed('KeyE')) {
+    ship.tryShield();
+  }
 
   ship.update(dt);
   bullets.forEach(b => b.update(dt));
@@ -425,10 +463,29 @@ function update(dt) {
   asteroids = asteroids.filter(a => !a.dead).concat(newAsteroids);
   bullets   = bullets.filter(b => !b.dead);
 
+  // Escudo vs proyectil enemigo
+  if (ship.isShieldActive()) {
+    for (const b of bullets) {
+      if (b.owner === 'enemy' && dist(ship, b) < ship.shieldRadius() + b.radius) {
+        b.dead = true;
+        if (ship.shieldHitCooldown <= 0) {
+          explode(b.x, b.y, 5);
+          ship.shieldHitCooldown = 0.3;
+        }
+      }
+    }
+    bullets = bullets.filter(b => !b.dead);
+  }
+
   // Nave vs asteroide
   if (ship.invincible <= 0) {
     for (const a of asteroids) {
-      if (dist(ship, a) < ship.radius + a.radius * 0.82) {
+      if (ship.isShieldActive() && dist(ship, a) < ship.shieldRadius() + a.radius * 0.82) {
+        if (ship.shieldHitCooldown <= 0) {
+          explode(ship.x, ship.y, 6);
+          ship.shieldHitCooldown = 0.3;
+        }
+      } else if (!ship.isShieldActive() && dist(ship, a) < ship.radius + a.radius * 0.82) {
         killShip();
         break;
       }
@@ -469,6 +526,13 @@ function drawHUD() {
   if (ship.speedTimer > 0) {
     ctx.fillStyle = '#55dfff';
     ctx.fillText(`VELOCIDAD  ${ship.speedTimer.toFixed(1)} s`, W / 2, 46);
+  }
+  if (ship.shieldTimer > 0) {
+    ctx.fillStyle = '#55dfff';
+    ctx.fillText(`ESCUDO  ${ship.shieldTimer.toFixed(1)} s`, W / 2, ship.speedTimer > 0 ? 66 : 46);
+  } else if (ship.shieldCooldown > 0) {
+    ctx.fillStyle = 'rgba(85, 223, 255, 0.65)';
+    ctx.fillText(`ESCUDO RECARGA  ${ship.shieldCooldown.toFixed(1)} s`, W / 2, ship.speedTimer > 0 ? 66 : 46);
   }
 
   for (let i = 0; i < lives; i++)
