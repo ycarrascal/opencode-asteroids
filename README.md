@@ -47,3 +47,4 @@ Luego visita `http://localhost:3000`.
 - Partículas de explosión al destruir asteroides
 - Escudo temporal: protege durante 5 segundos y tarda 15 segundos en recargar
 - 4 skins para la nave y su propulsor; la selección se guarda en este navegador
+- Power-up de velocidad y triple disparo; el triple disparo lanza tres proyectiles paralelos durante 5 segundos

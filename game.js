@@ -142,6 +142,7 @@ class Ship {
     this.vy     = 0;
     this.radius = 12;
     this.speedTimer = 0;
+    this.tripleShotTimer = 0;
     this.thrusting     = false;
     this.invincible    = 3;
     this.shootCooldown = 0;
@@ -159,10 +160,12 @@ class Ship {
     if (this.shieldTimer   > 0) this.shieldTimer   -= dt;
     if (this.shieldCooldown > 0) this.shieldCooldown -= dt;
     if (this.shieldHitCooldown > 0) this.shieldHitCooldown -= dt;
+    if (this.tripleShotTimer > 0) this.tripleShotTimer -= dt;
     if (this.speedTimer    < 0) this.speedTimer    = 0;
     if (this.shieldTimer   < 0) this.shieldTimer    = 0;
     if (this.shieldCooldown < 0) this.shieldCooldown = 0;
     if (this.shieldHitCooldown < 0) this.shieldHitCooldown = 0;
+    if (this.tripleShotTimer < 0) this.tripleShotTimer = 0;
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260 * (this.speedTimer > 0 ? 2 : 1);  // px/s²
@@ -195,6 +198,15 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
+    if (this.tripleShotTimer > 0) {
+      const bullets = [];
+      for (const offset of [-8, 0, 8]) {
+        const x = ox - Math.sin(this.angle) * offset;
+        const y = oy + Math.cos(this.angle) * offset;
+        bullets.push(new Bullet(x, y, this.angle, 'player'));
+      }
+      return bullets;
+    }
     return [new Bullet(ox, oy, this.angle, 'player')];
   }
 
@@ -333,12 +345,41 @@ class SpeedPowerUp {
   }
 }
 
+class TripleShotPowerUp {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.dead = false;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = '#ff66cc';
+    ctx.fillStyle = 'rgba(255, 102, 204, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    for (const x of [-5, 0, 5]) {
+      ctx.beginPath();
+      ctx.arc(x, 0, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff66cc';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles, speedPowerUps;
+let ship, bullets, asteroids, particles, speedPowerUps, tripleShotPowerUps;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
-let speedPowerUpTimer;
+let speedPowerUpTimer, tripleShotPowerUpTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -362,13 +403,25 @@ function spawnSpeedPowerUp() {
   speedPowerUps.push(new SpeedPowerUp(x, y));
 }
 
+function spawnTripleShotPowerUp() {
+  const SAFE_DIST = 100;
+  let x, y;
+  do {
+    x = rand(40, W - 40);
+    y = rand(40, H - 40);
+  } while (Math.hypot(x - ship.x, y - ship.y) < SAFE_DIST);
+  tripleShotPowerUps.push(new TripleShotPowerUp(x, y));
+}
+
 function initGame() {
   ship          = new Ship();
   bullets   = [];
   asteroids = [];
   particles = [];
   speedPowerUps = [];
+  tripleShotPowerUps = [];
   speedPowerUpTimer = rand(10, 15);
+  tripleShotPowerUpTimer = rand(15, 20);
   score  = 0;
   lives  = 3;
   level  = 1;
@@ -381,7 +434,9 @@ function nextLevel() {
   bullets   = [];
   particles = [];
   speedPowerUps = [];
+  tripleShotPowerUps = [];
   speedPowerUpTimer = rand(10, 15);
+  tripleShotPowerUpTimer = rand(15, 20);
   ship.reset();
   spawnAsteroids(3 + level);
 }
@@ -424,6 +479,9 @@ function update(dt) {
     if (ship.speedTimer > 0) {
       ship.speedTimer = Math.max(0, ship.speedTimer - dt);
     }
+    if (ship.tripleShotTimer > 0) {
+      ship.tripleShotTimer = Math.max(0, ship.tripleShotTimer - dt);
+    }
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
     asteroids.forEach(a => a.update(dt));
@@ -456,6 +514,14 @@ function update(dt) {
     }
   }
 
+  if (tripleShotPowerUps.length === 0) {
+    tripleShotPowerUpTimer -= dt;
+    if (tripleShotPowerUpTimer <= 0) {
+      spawnTripleShotPowerUp();
+      tripleShotPowerUpTimer = rand(18, 24);
+    }
+  }
+
   for (const powerUp of speedPowerUps) {
     if (!powerUp.dead && dist(ship, powerUp) < ship.radius + powerUp.radius) {
       powerUp.dead = true;
@@ -464,6 +530,15 @@ function update(dt) {
     }
   }
   speedPowerUps = speedPowerUps.filter(powerUp => !powerUp.dead);
+
+  for (const powerUp of tripleShotPowerUps) {
+    if (!powerUp.dead && dist(ship, powerUp) < ship.radius + powerUp.radius) {
+      powerUp.dead = true;
+      ship.tripleShotTimer = 5;
+      explode(powerUp.x, powerUp.y, 10);
+    }
+  }
+  tripleShotPowerUps = tripleShotPowerUps.filter(powerUp => !powerUp.dead);
 
   // Bala vs asteroide
   const newAsteroids = [];
@@ -541,16 +616,25 @@ function drawHUD() {
 
   ctx.textAlign = 'center';
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
+  let statusY = 46;
   if (ship.speedTimer > 0) {
     ctx.fillStyle = '#55dfff';
-    ctx.fillText(`VELOCIDAD  ${ship.speedTimer.toFixed(1)} s`, W / 2, 46);
+    ctx.fillText(`VELOCIDAD  ${ship.speedTimer.toFixed(1)} s`, W / 2, statusY);
+    statusY += 20;
   }
   if (ship.shieldTimer > 0) {
     ctx.fillStyle = '#55dfff';
-    ctx.fillText(`ESCUDO  ${ship.shieldTimer.toFixed(1)} s`, W / 2, ship.speedTimer > 0 ? 66 : 46);
+    ctx.fillText(`ESCUDO  ${ship.shieldTimer.toFixed(1)} s`, W / 2, statusY);
+    statusY += 20;
   } else if (ship.shieldCooldown > 0) {
     ctx.fillStyle = 'rgba(85, 223, 255, 0.65)';
-    ctx.fillText(`ESCUDO RECARGA  ${ship.shieldCooldown.toFixed(1)} s`, W / 2, ship.speedTimer > 0 ? 66 : 46);
+    ctx.fillText(`ESCUDO RECARGA  ${ship.shieldCooldown.toFixed(1)} s`, W / 2, statusY);
+    statusY += 20;
+  }
+
+  if (ship.tripleShotTimer > 0) {
+    ctx.fillStyle = '#ff66cc';
+    ctx.fillText(`TRIPLE DISPARO  ${ship.tripleShotTimer.toFixed(1)} s`, W / 2, statusY);
   }
 
   if (shipSkinNoticeTimer > 0) {
@@ -582,6 +666,7 @@ function draw() {
   asteroids.forEach(a => a.draw());
   bullets.forEach(b => b.draw());
   speedPowerUps.forEach(powerUp => powerUp.draw());
+  tripleShotPowerUps.forEach(powerUp => powerUp.draw());
   ship.draw();
 
   drawHUD();
