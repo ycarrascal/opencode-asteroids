@@ -4,6 +4,8 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const W = 800;
 const H = 600;
+const NORMAL_MAX_SPEED = 260;
+const BOOSTED_MAX_SPEED = NORMAL_MAX_SPEED * 2;
 
 // ── Input ─────────────────────────────────────────────────────────────────────
 const keys = {};
@@ -129,6 +131,7 @@ class Ship {
     this.vx     = 0;
     this.vy     = 0;
     this.radius = 12;
+    this.speedTimer = 0;
     this.thrusting     = false;
     this.invincible    = 3;
     this.shootCooldown = 0;
@@ -139,9 +142,11 @@ class Ship {
     if (this.dead) return;
     if (this.invincible    > 0) this.invincible    -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.speedTimer    > 0) this.speedTimer    -= dt;
+    if (this.speedTimer    < 0) this.speedTimer    = 0;
 
     const ROT   = 3.5;   // rad/s
-    const THRUST = 260;  // px/s²
+    const THRUST = 260 * (this.speedTimer > 0 ? 2 : 1);  // px/s²
     const DRAG   = 0.987;
 
     if (keys['ArrowLeft'])  this.angle -= ROT * dt;
@@ -155,6 +160,12 @@ class Ship {
 
     this.vx *= DRAG;
     this.vy *= DRAG;
+    const speed = Math.hypot(this.vx, this.vy);
+    const maxSpeed = this.speedTimer > 0 ? BOOSTED_MAX_SPEED : NORMAL_MAX_SPEED;
+    if (speed > maxSpeed) {
+      this.vx = (this.vx / speed) * maxSpeed;
+      this.vy = (this.vy / speed) * maxSpeed;
+    }
     this.x = wrap(this.x + this.vx * dt, W);
     this.y = wrap(this.y + this.vy * dt, H);
   }
@@ -189,13 +200,21 @@ class Ship {
     ctx.closePath();
     ctx.stroke();
 
+    if (this.speedTimer > 0) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 20 + Math.sin(performance.now() / 80) * 2, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(85, 223, 255, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
       ctx.beginPath();
       ctx.moveTo(-8, -4);
-      ctx.lineTo(-8 - rand(6, 14), 0);
+      ctx.lineTo(-8 - rand(this.speedTimer > 0 ? 12 : 6, this.speedTimer > 0 ? 26 : 14), 0);
       ctx.lineTo(-8,  4);
-      ctx.strokeStyle = 'rgba(255, 130, 0, 0.85)';
+      ctx.strokeStyle = this.speedTimer > 0 ? 'rgba(85, 223, 255, 0.95)' : 'rgba(255, 130, 0, 0.85)';
       ctx.stroke();
     }
 
@@ -235,11 +254,46 @@ class Particle {
   }
 }
 
+// ── Power-up Velocidad ────────────────────────────────────────────────────────
+class SpeedPowerUp {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.dead = false;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = '#55dfff';
+    ctx.fillStyle = 'rgba(85, 223, 255, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-7, -6);
+    ctx.lineTo(1, -6);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(-2, 8);
+    ctx.lineTo(1, 0);
+    ctx.lineTo(-7, 0);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles;
+let ship, bullets, asteroids, particles, speedPowerUps;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let speedPowerUpTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -253,11 +307,23 @@ function spawnAsteroids(count) {
   }
 }
 
+function spawnSpeedPowerUp() {
+  const SAFE_DIST = 100;
+  let x, y;
+  do {
+    x = rand(40, W - 40);
+    y = rand(40, H - 40);
+  } while (Math.hypot(x - ship.x, y - ship.y) < SAFE_DIST);
+  speedPowerUps.push(new SpeedPowerUp(x, y));
+}
+
 function initGame() {
   ship          = new Ship();
   bullets   = [];
   asteroids = [];
   particles = [];
+  speedPowerUps = [];
+  speedPowerUpTimer = rand(10, 15);
   score  = 0;
   lives  = 3;
   level  = 1;
@@ -269,6 +335,8 @@ function nextLevel() {
   level++;
   bullets   = [];
   particles = [];
+  speedPowerUps = [];
+  speedPowerUpTimer = rand(10, 15);
   ship.reset();
   spawnAsteroids(3 + level);
 }
@@ -300,6 +368,9 @@ function update(dt) {
 
   if (state === 'dead') {
     deadTimer -= dt;
+    if (ship.speedTimer > 0) {
+      ship.speedTimer = Math.max(0, ship.speedTimer - dt);
+    }
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
     asteroids.forEach(a => a.update(dt));
@@ -319,6 +390,24 @@ function update(dt) {
 
   bullets   = bullets.filter(b => !b.dead);
   particles = particles.filter(p => !p.dead);
+
+  // Aparición y recogida del power-up Velocidad
+  if (speedPowerUps.length === 0) {
+    speedPowerUpTimer -= dt;
+    if (speedPowerUpTimer <= 0) {
+      spawnSpeedPowerUp();
+      speedPowerUpTimer = rand(12, 18);
+    }
+  }
+
+  for (const powerUp of speedPowerUps) {
+    if (!powerUp.dead && dist(ship, powerUp) < ship.radius + powerUp.radius) {
+      powerUp.dead = true;
+      ship.speedTimer = 5;
+      explode(powerUp.x, powerUp.y, 10);
+    }
+  }
+  speedPowerUps = speedPowerUps.filter(powerUp => !powerUp.dead);
 
   // Bala vs asteroide
   const newAsteroids = [];
@@ -377,6 +466,10 @@ function drawHUD() {
 
   ctx.textAlign = 'center';
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
+  if (ship.speedTimer > 0) {
+    ctx.fillStyle = '#55dfff';
+    ctx.fillText(`VELOCIDAD  ${ship.speedTimer.toFixed(1)} s`, W / 2, 46);
+  }
 
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
@@ -400,6 +493,7 @@ function draw() {
   particles.forEach(p => p.draw());
   asteroids.forEach(a => a.draw());
   bullets.forEach(b => b.draw());
+  speedPowerUps.forEach(powerUp => powerUp.draw());
   ship.draw();
 
   drawHUD();
