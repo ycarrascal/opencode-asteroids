@@ -30,6 +30,7 @@ Luego visita `http://localhost:3000`.
 | `↑`       | Propulsar  |
 | `Espacio` | Disparar   |
 | `E`       | Activar escudo |
+| `C`       | Cambiar skin de la nave |
 
 ## Puntuación
 
@@ -45,3 +46,4 @@ Luego visita `http://localhost:3000`.
 - Asteroides se parten en fragmentos más pequeños al ser destruidos
 - Partículas de explosión al destruir asteroides
 - Escudo temporal: protege durante 5 segundos y tarda 15 segundos en recargar
+- 4 skins para la nave y su propulsor; la selección se guarda en este navegador
