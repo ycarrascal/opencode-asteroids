@@ -6,6 +6,15 @@ const W = 800;
 const H = 600;
 const NORMAL_MAX_SPEED = 260;
 const BOOSTED_MAX_SPEED = NORMAL_MAX_SPEED * 2;
+const SHIP_SKINS = [
+  { id: 'classic', name: 'Clásica', hull: '#fff', thrust: 'rgba(255, 130, 0, 0.85)', boost: 'rgba(85, 223, 255, 0.85)' },
+  { id: 'solar', name: 'Solar', hull: '#ffd166', thrust: 'rgba(255, 88, 48, 0.9)', boost: 'rgba(255, 209, 102, 0.9)' },
+  { id: 'emerald', name: 'Esmeralda', hull: '#72efb2', thrust: 'rgba(72, 239, 178, 0.9)', boost: 'rgba(114, 239, 178, 0.85)' },
+  { id: 'violet', name: 'Violeta', hull: '#c7a0ff', thrust: 'rgba(196, 128, 255, 0.9)', boost: 'rgba(199, 160, 255, 0.85)' },
+];
+const savedShipSkin = localStorage.getItem('asteroids.shipSkin');
+let selectedShipSkinIndex = Math.max(0, SHIP_SKINS.findIndex(skin => skin.id === savedShipSkin));
+let shipSkinNoticeTimer = 0;
 
 // ── Input ─────────────────────────────────────────────────────────────────────
 const keys = {};
@@ -14,7 +23,7 @@ const justPressed = {};
 window.addEventListener('keydown', e => {
   justPressed[e.code] = !keys[e.code];
   keys[e.code] = true;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code))
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyC'].includes(e.code))
     e.preventDefault();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
@@ -187,7 +196,8 @@ class Ship {
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    ctx.strokeStyle = '#fff';
+    const skin = SHIP_SKINS[selectedShipSkinIndex];
+    ctx.strokeStyle = skin.hull;
     ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
 
@@ -203,7 +213,7 @@ class Ship {
     if (this.speedTimer > 0) {
       ctx.beginPath();
       ctx.arc(0, 0, 20 + Math.sin(performance.now() / 80) * 2, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(85, 223, 255, 0.85)';
+      ctx.strokeStyle = skin.boost;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -214,7 +224,7 @@ class Ship {
       ctx.moveTo(-8, -4);
       ctx.lineTo(-8 - rand(this.speedTimer > 0 ? 12 : 6, this.speedTimer > 0 ? 26 : 14), 0);
       ctx.lineTo(-8,  4);
-      ctx.strokeStyle = this.speedTimer > 0 ? 'rgba(85, 223, 255, 0.95)' : 'rgba(255, 130, 0, 0.85)';
+      ctx.strokeStyle = this.speedTimer > 0 ? skin.boost : skin.thrust;
       ctx.stroke();
     }
 
@@ -359,6 +369,14 @@ function killShip() {
 
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
+  if (shipSkinNoticeTimer > 0) shipSkinNoticeTimer = Math.max(0, shipSkinNoticeTimer - dt);
+  if (pressed('KeyC')) {
+    const nextSkinIndex = (selectedShipSkinIndex + 1) % SHIP_SKINS.length;
+    localStorage.setItem('asteroids.shipSkin', SHIP_SKINS[nextSkinIndex].id);
+    selectedShipSkinIndex = nextSkinIndex;
+    shipSkinNoticeTimer = 2.5;
+  }
+
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
     particles.forEach(p => p.update(dt));
@@ -469,6 +487,12 @@ function drawHUD() {
   if (ship.speedTimer > 0) {
     ctx.fillStyle = '#55dfff';
     ctx.fillText(`VELOCIDAD  ${ship.speedTimer.toFixed(1)} s`, W / 2, 46);
+  }
+
+  if (shipSkinNoticeTimer > 0) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = SHIP_SKINS[selectedShipSkinIndex].hull;
+    ctx.fillText(`NAVE: ${SHIP_SKINS[selectedShipSkinIndex].name}`, 14, 46);
   }
 
   for (let i = 0; i < lives; i++)
